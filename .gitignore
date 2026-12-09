@@ -1,0 +1,11 @@
+data/
+.env
+.env.*
+*.sqlite*
+*.log
+/desktop/node_modules/
+/desktop/dist/
+/.wiremesh-release/
+丝网账本备份-*.json
+*.p12
+*.pem

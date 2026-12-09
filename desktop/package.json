@@ -1,0 +1,18 @@
+{
+  "name": "wiremesh-ledger-desktop",
+  "productName": "丝网账本",
+  "version": "2.3.0",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "test:updates": "node --test updates.test.mjs",
+    "package:mac": "node package-macos.mjs",
+    "release:mac": "node release-macos.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.6.2"
+  }
+}

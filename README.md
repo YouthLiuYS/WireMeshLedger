@@ -27,11 +27,21 @@
 
 从源码构建时，在 `desktop` 目录运行 `npm ci` 后执行 `npm run package:mac`。生成的两种应用包位于 `desktop/dist`。
 
-### 在软件中更新
+## Windows 桌面版
 
-安装 2.3.0 或更新版本后，打开 Mac 菜单「丝网账本 → 检查更新…」。有新版时，点「下载并更新」，账本会验证更新并重启。原账本数据继续从本机读取。
+支持 Windows 10 和 Windows 11。Intel 或 AMD 的 64 位电脑使用 x64 安装包，Windows ARM 电脑使用 ARM64 安装包。双击安装包后可从桌面或开始菜单打开「丝网账本」。
 
-首次查私有发布需要 GitHub 细粒度令牌。点击软件里的「创建令牌」，只选 `YouthLiuYS/WireMeshLedger` 仓库，将 `Contents`（内容）设为只读。把令牌填回软件。软件通过 Mac 钥匙串保护令牌，令牌不会进入账本备份。
+账本数据保存在 `%APPDATA%\Wiremesh Ledger`。从 Mac 换到 Windows 时，可在 Mac 版中导出备份，再在空白的 Windows 账本中导入。
+
+完整安装包下载受限时，可以下载同一架构的四个离线分卷，将 ZIP 以原文件名保存到「下载」。解压离线安装助手后，双击其中的「安装丝网账本.cmd」。校验完成后会打开完整安装程序。
+
+准备好 NSIS 后，在 `desktop` 目录执行 `npm ci` 和 `npm run package:win`。两种安装包生成在 `desktop/dist/windows/<版本>`。如 `makensis` 不在 PATH 中，可用 `WIREMESH_MAKENSIS` 指定其路径。发布新版时，将两种安装包按生成的原文件名上传到对应版本的 GitHub Release。
+
+## 在软件中更新
+
+打开桌面版菜单「丝网账本 → 检查更新…」。有适合当前系统和芯片的新版时，点「下载并更新」，账本会验证更新并重启。原账本数据继续从本机读取。
+
+首次查私有发布需要 GitHub 细粒度令牌。点击软件里的「创建令牌」，只选 `YouthLiuYS/WireMeshLedger` 仓库，将 `Contents`（内容）设为只读。把令牌填回软件。软件使用系统加密保存令牌。
 
 ### 发布 Mac 更新
 

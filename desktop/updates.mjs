@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createReadStream, createWriteStream, constants } from 'node:fs';
-import { access, lstat, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -16,6 +16,7 @@ const bundleId = 'com.wiremesh.ledger';
 export const frameworkPath = 'Contents/Frameworks/Electron Framework.framework';
 export const updateDirectory = '.wiremesh-release';
 export const macArchitectures = { arm64: 'Apple-Silicon', x64: 'Intel' };
+export const windowsArchitectures = { x64: 'x64', arm64: 'ARM64' };
 export const maxSmallUpdate = 900_000;
 export const releaseRepository = 'YouthLiuYS/WireMeshLedger';
 const digestPattern = /^[a-f0-9]{64}$/;
@@ -23,6 +24,10 @@ const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 
 export function macArchiveName(version, arch) {
   return `Wiremesh-Ledger-${version}-macOS-${macArchitectures[arch]}.zip`;
+}
+
+export function windowsInstallerName(version, arch) {
+  return `Wiremesh-Ledger-${version}-Windows-${windowsArchitectures[arch]}-Setup.exe`;
 }
 
 export async function sha256(path) {
@@ -81,7 +86,7 @@ export function createReleaseSource(repository, fetcher = fetch) {
   }
 
   return {
-    async check(current, arch, token) {
+    async check(current, arch, token, platform = 'darwin') {
       const response = await request(`${repoPath}/releases/latest`, token);
       if ([401, 403, 404].includes(response.status)) {
         const repo = response.status === 404 ? await request(repoPath, token) : response;
@@ -94,10 +99,10 @@ export function createReleaseSource(repository, fetcher = fetch) {
       const version = typeof tag === 'string' && tag.startsWith('v') ? tag.slice(1) : '';
       if (release.draft || release.prerelease || !newerVersion(version, current)) return { state: 'current' };
 
-      const asset = Array.isArray(release.assets)
-        ? release.assets.find(item => item.name === macArchiveName(version, arch)) : undefined;
+      const filename = platform === 'win32' ? windowsInstallerName(version, arch) : macArchiveName(version, arch);
+      const asset = Array.isArray(release.assets) ? release.assets.find(item => item.name === filename) : undefined;
       const full = assetInfo(asset, repository);
-      const manifest = await contents(tag, 'manifest.json', token);
+      const manifest = platform === 'darwin' ? await contents(tag, 'manifest.json', token) : null;
       let small = null;
       if (manifest) {
         let value;
@@ -108,7 +113,7 @@ export function createReleaseSource(repository, fetcher = fetch) {
           small = { sha256: item.sha256, frameworkSha256: item.frameworkSha256 };
         }
       }
-      if (!small && !full) return { state: 'current', message: '最新版本暂未提供适合这台 Mac 的更新包。' };
+      if (!small && !full) return { state: 'current', message: '最新版本暂未提供适合这台电脑的更新包。' };
       return { state: 'available', version, tag, arch, small, full };
     },
 
@@ -193,7 +198,10 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
   const current = app.getVersion();
   const tokenFile = join(app.getPath('userData'), 'update-access');
   const resultFile = join(app.getPath('userData'), 'update-result');
-  const supported = app.isPackaged && process.platform === 'darwin' && Object.hasOwn(macArchitectures, process.arch);
+  const windows = process.platform === 'win32';
+  const windowsCache = join(app.getPath('userData'), 'update-installers');
+  const supported = app.isPackaged && (windows || process.platform === 'darwin')
+    && Object.hasOwn(windows ? windowsArchitectures : macArchitectures, process.arch);
   let active = false;
   let candidate;
   let candidateToken;
@@ -206,7 +214,7 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
   async function check(token) {
     candidate = undefined;
     candidateToken = undefined;
-    const result = await releases.check(current, process.arch, token);
+    const result = await releases.check(current, process.arch, token, process.platform);
     if (result.state === 'available') {
       candidate = result;
       candidateToken = token;
@@ -214,8 +222,41 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
     return { state: result.state, version: result.version, message: result.message };
   }
 
-  async function install() {
-    if (!candidate) throw new UpdateError('请先检查更新。');
+  async function startInstaller(executable, args, cwd) {
+    const helper = spawn(executable, args, { cwd, detached: true, stdio: 'ignore' });
+    await once(helper, 'spawn');
+    helper.unref();
+    setImmediate(() => app.quit());
+    return { state: 'restarting' };
+  }
+
+  async function installWindows() {
+    const local = process.env.LOCALAPPDATA;
+    const executable = app.getPath('exe');
+    if (!local || executable.toLowerCase() !== join(local, 'Programs', 'Wiremesh Ledger', 'WiremeshLedger.exe').toLowerCase()) {
+      throw new UpdateError('请先使用 Windows 安装包安装丝网账本，再检查更新。');
+    }
+    await mkdir(windowsCache, { recursive: true });
+    const work = await mkdtemp(join(windowsCache, 'update-'));
+    try {
+      const installer = join(work, windowsInstallerName(candidate.version, process.arch));
+      await releases.download(candidate, candidateToken, installer);
+      const file = await open(installer, 'r');
+      try {
+        const header = Buffer.alloc(2);
+        await file.read(header);
+        if (header.toString('ascii') !== 'MZ') throw new UpdateError('Windows 安装包校验失败。');
+      } finally {
+        await file.close();
+      }
+      return await startInstaller(installer, ['/S', `/UPDATEPID=${process.pid}`], work);
+    } catch (error) {
+      await rm(work, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
+  }
+
+  async function installMac() {
     const destination = dirname(dirname(dirname(app.getPath('exe'))));
     const parent = dirname(destination);
     try {
@@ -234,15 +275,16 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
       await verifyBundle(staged, candidate.version, process.arch);
       const script = join(work, 'apply-update.sh');
       await writeFile(script, await readFile(new URL('./apply-update.sh', import.meta.url)), { mode: 0o700 });
-      const helper = spawn('/bin/bash', [script, String(process.pid), destination, work, resultFile], { detached: true, stdio: 'ignore' });
-      await once(helper, 'spawn');
-      helper.unref();
-      setImmediate(() => app.quit());
-      return { state: 'restarting' };
+      return await startInstaller('/bin/bash', [script, String(process.pid), destination, work, resultFile], work);
     } catch (error) {
       await rm(work, { recursive: true, force: true }).catch(() => {});
       throw error;
     }
+  }
+
+  async function install() {
+    if (!candidate) throw new UpdateError('请先检查更新。');
+    return windows ? installWindows() : installMac();
   }
 
   function handler(name, operation) {
@@ -251,7 +293,7 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
       if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || event.senderFrame.url !== homeUrl) {
         return { state: 'error', message: '请从丝网账本中打开软件更新。' };
       }
-      if (!supported) return { current, state: 'error', message: '请从已安装的 Mac 版丝网账本检查更新。' };
+      if (!supported) return { current, state: 'error', message: '请从已安装的丝网账本桌面版检查更新。' };
       if (active) return { current, state: 'error', message: '软件更新正在进行。' };
       active = true;
       try { return { current, ...await operation(value) }; }
@@ -267,7 +309,7 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
     if (typeof token !== 'string' || !/^github_pat_[a-zA-Z0-9_]{20,350}$/.test(token)) {
       return { state: 'access', message: '请输入具有该仓库读取权限的 GitHub 细粒度令牌。' };
     }
-    if (!safeStorage.isEncryptionAvailable()) throw new UpdateError('当前无法使用钥匙串保存更新访问。');
+    if (!safeStorage.isEncryptionAvailable()) throw new UpdateError('当前系统无法加密保存更新令牌。');
     const result = await check(token);
     if (result.state === 'access') return { ...result, message: '这个令牌目前无法读取更新仓库，请核对仓库权限。' };
     const temporary = `${tokenFile}.tmp`;
@@ -286,6 +328,7 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
 
   return {
     async readResult() {
+      if (windows) await rm(windowsCache, { recursive: true, force: true }).catch(() => {});
       try {
         const result = (await readFile(resultFile, 'utf8')).trim();
         await rm(resultFile, { force: true });

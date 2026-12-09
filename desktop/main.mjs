@@ -23,6 +23,7 @@ const contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; 
 let mainWindow;
 
 app.setName(appName);
+if (process.platform === 'win32') app.setAppUserModelId('com.wiremesh.ledger');
 app.commandLine.appendSwitch('disable-background-networking');
 protocol.registerSchemesAsPrivileged([
   { scheme, privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -118,6 +119,9 @@ async function openWindow() {
   const available = screen.getPrimaryDisplay().workAreaSize;
   const window = new BrowserWindow({
     title: appName,
+    icon: process.platform === 'win32'
+      ? (app.isPackaged ? join(process.resourcesPath, 'wiremesh-ledger.ico') : fileURLToPath(new URL('./assets/wiremesh-ledger.ico', import.meta.url)))
+      : undefined,
     width: Math.min(1200, available.width),
     height: Math.min(860, available.height),
     minWidth: Math.min(360, available.width),

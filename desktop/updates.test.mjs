@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createReleaseSource, frameworkPath, macArchiveName } from './updates.mjs';
+import { createReleaseSource, frameworkPath, macArchiveName, windowsInstallerName } from './updates.mjs';
 
 const repo = 'test-owner/wiremesh-ledger';
 const token = 'test-read-only-token';
@@ -54,6 +54,26 @@ test('cannot downgrade a newer installation', async () => {
     return release('2.3.0');
   });
   assert.equal((await source.check('2.10.0', 'arm64', token)).state, 'current');
+});
+
+test('Windows checks select the correct installer even when the release also has Mac assets', async () => {
+  const version = '2.5.0';
+  const names = [macArchiveName(version, 'x64'), windowsInstallerName(version, 'x64'), windowsInstallerName(version, 'arm64')];
+  const assets = names.map((name, index) => ({
+    id: index + 1, name, state: 'uploaded', size: 100, digest: `sha256:${digest(name)}`,
+  }));
+  const source = createReleaseSource(repo, async address => {
+    assert.ok(address.endsWith('/releases/latest'));
+    return release(version, assets);
+  });
+  for (const arch of ['x64', 'arm64']) {
+    const state = await source.check('2.4.0', arch, token, 'win32');
+    assert.equal(state.state, 'available');
+    assert.equal(state.full.sha256, digest(windowsInstallerName(version, arch)));
+    assert.equal(state.small, null);
+  }
+  assets.pop();
+  assert.match((await source.check('2.4.0', 'arm64', token, 'win32')).message, /暂未提供/);
 });
 
 test('distinguishes unavailable credentials from a readable repository without a release', async () => {

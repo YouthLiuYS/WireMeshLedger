@@ -1,0 +1,33 @@
+name: Smoke test Windows
+on:
+  push:
+    branches: [windows-desktop]
+
+permissions:
+  contents: read
+
+jobs:
+  native-test:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Test the update selector
+        run: |
+          npm ci
+          npm run test:updates
+      - name: Package the Windows app
+        run: node --input-type=module --eval "import { packageDesktop } from './package-desktop.mjs'; await packageDesktop('win32', './dist/windows-smoke');"
+      - name: Open the app and check sales and purchases
+        run: |
+          npm install --no-save --package-lock=false playwright@1.63.0
+          node windows-smoke.mjs

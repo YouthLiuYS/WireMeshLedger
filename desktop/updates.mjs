@@ -17,7 +17,7 @@ export const frameworkPath = 'Contents/Frameworks/Electron Framework.framework';
 export const updateDirectory = '.wiremesh-release';
 export const macArchitectures = { arm64: 'Apple-Silicon', x64: 'Intel' };
 export const maxSmallUpdate = 900_000;
-export const releaseRepository = 'YouthLiuYS/wiremesh-ledger';
+export const releaseRepository = 'YouthLiuYS/WireMeshLedger';
 const digestPattern = /^[a-f0-9]{64}$/;
 const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 

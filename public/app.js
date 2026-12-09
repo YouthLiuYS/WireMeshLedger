@@ -462,7 +462,7 @@ function showUpdateStatus({ current, state, version, message }) {
     restarting: '更新已验证，正在重启丝网账本…',
     current: '当前已是最新版本。',
     available: `发现新版本 ${version}。`,
-    access: '私有更新仓库首次使用需要 GitHub 读取令牌。创建时选择 wiremesh-ledger 仓库，并将 Contents 设为只读。',
+    access: '私有更新仓库首次使用需要 GitHub 读取令牌。创建时选择 WireMeshLedger 仓库，并将 Contents 设为只读。',
     error: '暂时无法更新，请稍后重试。',
   };
   const actions = state === 'available'

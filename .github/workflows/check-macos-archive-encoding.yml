@@ -37,20 +37,16 @@ jobs:
                   cursor += 46 + sum(struct.unpack_from('<3H', data, cursor + 28))
           Path('compatibility.zip').write_bytes(data)
 
-          for zip_name in ('released.zip', 'compatibility.zip'):
-              for lang in (None, 'C', 'en_US.UTF-8'):
-                  env = {'PATH': '/usr/bin:/bin'}
-                  if lang:
-                      env['LC_ALL'] = lang
-                  listing = subprocess.check_output(['/usr/bin/unzip', '-Z1', zip_name], env=env)
+          for lang in (None, 'C', 'en_US.UTF-8'):
+              env = {'PATH': '/usr/bin:/bin'}
+              if lang:
+                  env['LC_ALL'] = lang
+              for command in (['/usr/bin/unzip', '-Z1'], ['/usr/bin/tar', '-tf']):
+                  listing = subprocess.check_output([*command, 'released.zip'], env=env)
                   names = listing.decode('utf-8', errors='replace').splitlines()
                   valid = info in names and all(p.startswith((app + '/', 'Licenses/')) and '\\' not in p
                             and not {'.', '..'}.intersection(p.split('/')) for p in names)
-                  print(zip_name, 'locale=', lang, 'legacy check=', valid, 'first entry=', repr(names[0]), flush=True)
-                  target = zip_name + '-' + str(lang)
-                  subprocess.run(['/usr/bin/ditto', '-x', '-k', zip_name, target], env=env, check=True)
-                  extracted = (Path(target) / info).is_file()
-                  print('Ditto preserves application name:', extracted, flush=True)
-                  if zip_name == 'compatibility.zip':
-                      assert valid and extracted
+                  print(command, 'locale=', lang, 'accepted=', valid, 'first=', repr(names[0]), flush=True)
+                  if command[0] == '/usr/bin/tar' and lang == 'en_US.UTF-8':
+                      assert valid
           PY

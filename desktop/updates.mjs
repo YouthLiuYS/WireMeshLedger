@@ -166,8 +166,12 @@ export function createReleaseSource(repository, fetcher = fetch) {
   };
 }
 
-async function unpackUpdate(archive, work) {
-  const { stdout } = await run('/usr/bin/unzip', ['-Z1', archive], { timeout: 15_000 });
+export async function unpackUpdate(archive, work) {
+  // macOS unzip replaces some bytes of UTF-8 file names in its listing.
+  const { stdout } = await run('/usr/bin/tar', ['-tf', archive], {
+    timeout: 15_000,
+    env: { ...process.env, LC_ALL: 'en_US.UTF-8' },
+  });
   const files = stdout.trimEnd().split('\n');
   if (!files.includes(`${bundleName}/Contents/Info.plist`) || files.some(file =>
     !(file.startsWith(`${bundleName}/`) || file.startsWith('Licenses/'))
@@ -177,7 +181,7 @@ async function unpackUpdate(archive, work) {
   await run('/usr/bin/ditto', ['-x', '-k', archive, work], { timeout: 120_000 });
 }
 
-async function verifyBundle(bundle, version, arch) {
+export async function verifyBundle(bundle, version, arch) {
   const plist = join(bundle, 'Contents', 'Info.plist');
   const readProperty = async key => (await run('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, plist], { timeout: 5_000 })).stdout.trim();
   const [identifier, bundleVersion] = await Promise.all([readProperty('CFBundleIdentifier'), readProperty('CFBundleShortVersionString')]);

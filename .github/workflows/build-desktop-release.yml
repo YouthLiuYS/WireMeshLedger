@@ -12,6 +12,10 @@ on:
         type: choice
         default: both
         options: [both, macos, windows]
+      include_mac_repair:
+        description: Include and test a one-time Mac updater repair installer
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -23,6 +27,7 @@ jobs:
     timeout-minutes: 15
     env:
       RELEASE_TAG: ${{ inputs.tag }}
+      INCLUDE_MAC_REPAIR: ${{ inputs.include_mac_repair }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -54,14 +59,58 @@ jobs:
         run: |
           npm ci
           npm run release:mac -- prepare
+          if [ "$INCLUDE_MAC_REPAIR" = true ]; then
+            npm run release:mac -- repair
+          fi
       - name: Upload installers to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${RELEASE_TAG#v}"
-          gh release upload "$RELEASE_TAG" \
+          assets=( \
             "desktop/dist/releases/$version/Wiremesh-Ledger-$version-macOS-Apple-Silicon.zip" \
-            "desktop/dist/releases/$version/Wiremesh-Ledger-$version-macOS-Intel.zip"
+            "desktop/dist/releases/$version/Wiremesh-Ledger-$version-macOS-Intel.zip" )
+          if [ "$INCLUDE_MAC_REPAIR" = true ]; then
+            assets+=("desktop/dist/releases/$version/Wiremesh-Ledger-$version-macOS-Repair.zip")
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[@]}"
+
+  macos-smoke:
+    needs: macos
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15
+            chip: Apple-Silicon
+          - runner: macos-15-intel
+            chip: Intel
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      INCLUDE_MAC_REPAIR: ${{ inputs.include_mac_repair }}
+      MAC_CHIP: ${{ matrix.chip }}
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Download the released archives to test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          gh release download "$RELEASE_TAG" --pattern "Wiremesh-Ledger-$version-macOS-$MAC_CHIP.zip" --dir "$RUNNER_TEMP"
+          if [ "$INCLUDE_MAC_REPAIR" = true ]; then
+            gh release download "$RELEASE_TAG" --pattern "Wiremesh-Ledger-$version-macOS-Repair.zip" --dir "$RUNNER_TEMP"
+            gh release download v2.3.0 --pattern "Wiremesh-Ledger-2.3.0-macOS-$MAC_CHIP.zip" --dir "$RUNNER_TEMP"
+          fi
+      - name: Verify Mac archive validation and the one-time repair
+        run: node desktop/macos-update-smoke.mjs "$RUNNER_TEMP"
 
   windows:
     if: inputs.platform != 'macos'

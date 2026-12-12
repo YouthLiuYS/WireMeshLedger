@@ -28,11 +28,13 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-for ((attempt = 0; attempt < 45; attempt++)); do
-  if ! kill -0 "$parent_pid" 2>/dev/null; then break; fi
-  /bin/sleep 1
-done
-if kill -0 "$parent_pid" 2>/dev/null; then exit 1; fi
+if [ -n "$parent_pid" ]; then
+  for ((attempt = 0; attempt < 45; attempt++)); do
+    if ! kill -0 "$parent_pid" 2>/dev/null; then break; fi
+    /bin/sleep 1
+  done
+  if kill -0 "$parent_pid" 2>/dev/null; then exit 1; fi
+fi
 
 /bin/mv "$destination" "$previous"
 /bin/mv -n "$staged" "${destination%/*}/"

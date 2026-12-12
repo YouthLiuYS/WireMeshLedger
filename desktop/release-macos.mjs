@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,35 @@ async function prepare() {
   } finally { await rm(staging, { recursive: true, force: true }); }
 }
 
+async function prepareRepair() {
+  const metadata = join(output, updateDirectory);
+  const manifest = JSON.parse(await readFile(join(metadata, 'manifest.json'), 'utf8'));
+  if (manifest.version !== version) throw new Error('修复包版本和更新清单不一致。');
+  const staging = await mkdtemp(join(output, '.repair-'));
+  try {
+    const name = '丝网账本更新修复';
+    const instructions = join(staging, name);
+    await mkdir(instructions);
+    const launcher = await readFile(join(desktop, 'macos-repair.command'));
+    await writeFile(join(instructions, '修复丝网账本更新.command'), launcher, { mode: 0o755 });
+    await copyFile(join(desktop, 'apply-update.sh'), join(instructions, 'apply-update.sh'));
+    for (const arch of Object.keys(macArchitectures)) {
+      const patch = join(metadata, `macos-${arch}.zip`);
+      const item = manifest.packages[arch];
+      if (!item || await sha256(patch) !== item.sha256) throw new Error(`缺少 ${arch} 的有效更新包。`);
+      await copyFile(patch, join(instructions, `macos-${arch}.zip`));
+      await writeFile(join(instructions, `macos-${arch}.txt`),
+        `${version} ${item.sha256} ${item.frameworkSha256}\n`);
+    }
+    await writeFile(join(instructions, '使用说明.txt'),
+      '先在丝网账本里按 ⌘Q 退出。双击「修复丝网账本更新.command」，程序会验证并替换应用。\n' +
+      '现有账本继续从这一台 Mac 读取。修复后，后续版本可用菜单「丝网账本 → 检查更新…」升级。\n');
+    const repair = join(staging, `Wiremesh-Ledger-${version}-macOS-Repair.zip`);
+    command('zip', ['-qyr9', repair, name], { cwd: staging });
+    await rename(repair, join(output, `Wiremesh-Ledger-${version}-macOS-Repair.zip`));
+  } finally { await rm(staging, { recursive: true, force: true }); }
+}
+
 async function publish() {
   const source = sourceCommit();
   if ((await readFile(join(output, 'source-commit'), 'utf8')).trim() !== source) {
@@ -98,5 +127,6 @@ async function publish() {
 }
 
 if (process.argv[2] === 'publish') await publish();
+else if (process.argv[2] === 'repair') await prepareRepair();
 else if (!process.argv[2] || process.argv[2] === 'prepare') await prepare();
-else throw new Error('用法：npm run release:mac -- prepare 或 publish');
+else throw new Error('用法：npm run release:mac -- prepare、repair 或 publish');

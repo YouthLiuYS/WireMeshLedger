@@ -1,7 +1,7 @@
 {
   "name": "wiremesh-ledger-desktop",
   "productName": "丝网账本",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "type": "module",
   "main": "main.mjs",

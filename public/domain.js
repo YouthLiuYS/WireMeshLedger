@@ -34,6 +34,8 @@ export function money(fen) {
   return formatter.format(fen / 100);
 }
 
+export function searchKey(value) { return (value ?? '').normalize('NFKC').trim().toLowerCase(); }
+
 export function parseYuan(input) {
   const value = String(input ?? '').trim().replaceAll('，', ',');
   if (!/^(?:\d{1,10}|\d{1,3}(?:,\d{3}){1,3})(?:\.\d{1,2})?$/.test(value)) return null;
@@ -244,7 +246,7 @@ export function supplierBalances(purchases) {
   for (const purchase of purchases) {
     const { balance } = totals(purchase);
     if (balance <= 0) continue;
-    const key = purchase.supplier.normalize('NFKC').toLowerCase();
+    const key = searchKey(purchase.supplier);
     const supplier = balances.get(key);
     if (supplier) supplier.balance += balance;
     else balances.set(key, { name: purchase.supplier, balance });

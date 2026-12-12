@@ -1,0 +1,117 @@
+name: Build desktop release assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag of an existing draft release, for example v2.3.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Check release tag
+        run: |
+          version="$(node -p 'require("./desktop/package.json").version')"
+          test "$RELEASE_TAG" = "v$version"
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Install pinned macOS signer
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/apple-codesign.tar.gz"
+          curl --proto '=https' --proto-redir '=https' --location --fail --show-error --silent --retry 2 \
+            --output "$archive" https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
+          printf '%s  %s\n' dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002 "$archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          printf 'WIREMESH_RCODESIGN=%s/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Build and sign both Mac installers
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm ci
+          npm run release:mac -- prepare
+      - name: Upload installers to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          gh release upload "$RELEASE_TAG" \
+            "desktop/dist/releases/$version/Wiremesh-Ledger-$version-macOS-Apple-Silicon.zip" \
+            "desktop/dist/releases/$version/Wiremesh-Ledger-$version-macOS-Intel.zip"
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Check release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = node -p 'require("./package.json").version'
+          if ($env:RELEASE_TAG -ne "v$version") { throw 'Release tag does not match the app version' }
+          $draft = gh release view $env:RELEASE_TAG --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0 -or $draft -ne 'true') { throw 'A draft release is required' }
+      - name: Install NSIS 3.11
+        run: |
+          choco install nsis --version=3.11 --yes --no-progress --allow-downgrade
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path -LiteralPath $makensis)) { throw 'MakeNSIS was not found' }
+          "WIREMESH_MAKENSIS=$makensis" >> $env:GITHUB_ENV
+      - name: Test updates and build both Windows installers
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:updates
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run package:win
+      - name: Install and smoke test the Windows x64 release
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          $setup = "dist/windows/$version/Wiremesh-Ledger-$version-Windows-x64-Setup.exe"
+          $result = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Setup failed with exit code $($result.ExitCode)" }
+          $env:WIREMESH_SMOKE_EXE = Join-Path $env:LOCALAPPDATA 'Programs\Wiremesh Ledger\WiremeshLedger.exe'
+          npm install --no-save --package-lock=false playwright@1.63.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node windows-smoke.mjs
+      - name: Upload installers to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          gh release upload $env:RELEASE_TAG `
+            "dist/windows/$version/Wiremesh-Ledger-$version-Windows-x64-Setup.exe" `
+            "dist/windows/$version/Wiremesh-Ledger-$version-Windows-ARM64-Setup.exe"

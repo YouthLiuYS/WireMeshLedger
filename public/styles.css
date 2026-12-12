@@ -152,10 +152,10 @@ small { font-size: var(--text-secondary); }
 .dialog-header h2 { margin-top: .1875rem; font-size: 1.75rem; line-height: 1.28; overflow-wrap: anywhere; }
 .dialog-header p { margin-top: .1875rem; color: var(--muted); font-size: var(--text-secondary); overflow-wrap: anywhere; }
 .dialog-body { min-height: 0; padding: .875rem 1.125rem; overflow: auto; overscroll-behavior: contain; }
-.customer-order-list { display: grid; gap: .625rem; }
-.customer-scope { margin-bottom: .625rem; }
-.customer-back { margin-bottom: .4375rem; }
-.customer-back .button { padding-inline: 0; }
+.group-record-list { display: grid; gap: .625rem; }
+.group-scope { margin-bottom: .625rem; }
+.group-back { margin-bottom: .4375rem; }
+.group-back .button { padding-inline: 0; }
 .dialog-form { display: flex; flex-direction: column; min-height: 0; }
 .dialog-footer { display: flex; justify-content: flex-end; flex: none; flex-wrap: wrap; gap: .5rem; padding: .625rem 1.125rem; border-top: 1px solid var(--line); background: var(--surface); }
 .detail-footer > :first-child { margin-inline-end: auto; }

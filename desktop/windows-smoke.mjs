@@ -6,7 +6,7 @@ import { _electron } from 'playwright';
 const { productName } = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
 const profile = await mkdtemp(join(tmpdir(), 'wiremesh-smoke-'));
 const app = await _electron.launch({
-  executablePath: resolve('dist/windows-smoke', productName + '-win32-x64', 'WiremeshLedger.exe'),
+  executablePath: process.env.WIREMESH_SMOKE_EXE ?? resolve('dist/windows-smoke', productName + '-win32-x64', 'WiremeshLedger.exe'),
   args: ['--user-data-dir=' + profile],
   timeout: 30000,
 });
@@ -40,7 +40,21 @@ try {
   await dialog.getByLabel(/本次付款金额/).fill('1200');
   await click(dialog, '保存付款');
   await dialog.getByText('¥2,000.00', { exact: true }).waitFor();
-  console.log('Windows x64 startup, customer orders, and supplier balance passed.');
+  await click(dialog, '关闭');
+
+  await click(page, '新建采购');
+  await dialog.getByLabel('供应商名称').fill('Windows 验收供应商');
+  await dialog.getByLabel('原材料名称').fill('不锈钢丝');
+  await dialog.getByLabel('采购金额（元）').fill('1500');
+  await click(dialog, '保存采购');
+  await click(dialog, '关闭');
+  await click(page, '按供应商');
+  const supplier = page.getByRole('button', { name: /Windows 验收供应商/ });
+  await supplier.getByText('¥3,500.00', { exact: true }).waitFor();
+  await supplier.click();
+  await dialog.getByText('镀锌丝', { exact: true }).waitFor();
+  await dialog.getByText('不锈钢丝', { exact: true }).waitFor();
+  console.log('Windows x64 startup, customer orders, supplier grouping, and supplier balance passed.');
 } finally {
   await app.close();
 }

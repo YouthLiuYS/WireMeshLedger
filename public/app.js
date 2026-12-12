@@ -1,4 +1,4 @@
-import { contractExtensions, deliveryLabels, money, nextNumber, parseYuan, summarize, supplierBalances, todayChina, totals, uid } from './domain.js';
+import { contractExtensions, deliveryLabels, money, nextNumber, parseYuan, searchKey, summarize, supplierBalances, todayChina, totals, uid } from './domain.js';
 import { createStore } from './storage.js';
 import { icon } from './icons.js';
 
@@ -11,23 +11,25 @@ const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
 const announcement = document.getElementById('announcement');
 const pageSize = 24;
-const orderDisplays = { business: '按业务', customer: '按客户' };
 const views = {
   orders: {
     label: '客户订单', name: '业务', title: '业务台账', search: '搜索客户、编号或产品',
     filters: [['all', '全部'], ['delivery', '待交付'], ['unpaid', '待收款'], ['complete', '已完成']],
-    filter: 'all', query: '', limit: pageSize,
+    displayLabels: { records: '按业务', groups: '按客户' }, groupField: 'customer',
+    groupLabel: '客户', recordLabel: '订单', balanceLabel: '待收尾款', settledLabel: '尾款已结清',
+    filter: 'all', query: '', display: 'records', limit: pageSize,
   },
   purchases: {
     label: '原材料采购', name: '采购', title: '采购台账', search: '搜索供应商、原料或编号',
     filters: [['all', '全部'], ['unpaid', '待付款'], ['complete', '已结清']],
-    filter: 'all', query: '', limit: pageSize,
+    displayLabels: { records: '按采购', groups: '按供应商' }, groupField: 'supplier',
+    groupLabel: '供应商', recordLabel: '采购', balanceLabel: '待付货款', settledLabel: '货款已结清',
+    filter: 'all', query: '', display: 'records', limit: pageSize,
   },
 };
 let ledger = { orders: [], purchases: [] };
 let activeView = 'orders';
-let orderDisplay = 'business';
-let selectedCustomer;
+let selectedGroup;
 let opened = false;
 let busy = false;
 let refreshing = false;
@@ -85,10 +87,10 @@ function renderShell() {
     <section class="orders" aria-label="${view.name}列表">
       <div class="toolbar">
         <div class="filters ${activeView === 'purchases' ? 'filters-purchases' : ''}" id="filters" aria-label="筛选${view.name}"></div>
-        ${activeView === 'orders' ? `<div class="filters order-display" role="group" aria-label="订单显示方式">
-          ${Object.entries(orderDisplays).map(([id, label]) => `<button class="filter" type="button" data-action="display-orders"
-            data-display="${id}" aria-pressed="${id === orderDisplay}">${label}</button>`).join('')}
-        </div>` : ''}
+        <div class="filters order-display" role="group" aria-label="${view.recordLabel}显示方式">
+          ${Object.entries(view.displayLabels).map(([id, label]) => `<button class="filter" type="button" data-action="display-records"
+            data-display="${id}" aria-pressed="${id === view.display}">${label}</button>`).join('')}
+        </div>
         <label class="search">${icon('search', 18)}<span class="sr-only">${view.search}</span>
           <input id="query" type="search" value="${text(view.query)}" placeholder="${view.search}" autocomplete="off"></label>
       </div>
@@ -153,40 +155,39 @@ function orderStage(order) {
   return totals(order).complete ? 'complete' : 'unpaid';
 }
 
-function searchKey(value) { return (value ?? '').normalize('NFKC').trim().toLowerCase(); }
-
-function groupOrdersByCustomer(orders) {
-  const customers = new Map();
-  for (const order of orders) {
-    const key = searchKey(order.customer);
-    let customer = customers.get(key);
-    if (!customer) {
-      customer = { key, name: order.customer, count: 0, balance: 0 };
-      customers.set(key, customer);
+function groupRecords(records, field) {
+  const groups = new Map();
+  for (const record of records) {
+    const name = record[field];
+    const key = searchKey(name);
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, name, count: 0, balance: 0 };
+      groups.set(key, group);
     }
-    customer.count += 1;
-    customer.balance += totals(order).balance;
+    group.count += 1;
+    group.balance += totals(record).balance;
   }
-  return [...customers.values()];
+  return [...groups.values()];
 }
 
-function customerCard(customer) {
-  return `<button type="button" class="order-card customer-card" data-action="customer-orders" data-customer="${text(customer.key)}">
-    <span class="order-top"><span class="identity"><strong>${text(customer.name)}</strong></span>${icon('chevron', 17)}</span>
+function groupCard(group, view) {
+  return `<button type="button" class="order-card group-card" data-action="group-records" data-group="${text(group.key)}">
+    <span class="order-top"><span class="identity"><strong>${text(group.name)}</strong></span>${icon('chevron', 17)}</span>
     <span class="order-bottom">
-      <span class="muted">${customer.count} 笔订单</span>
-      <span class="balance ${customer.balance ? 'unpaid' : 'settled'}">
-        ${customer.balance ? `<small>待收尾款</small><strong>${currency(customer.balance)}</strong>` : '<strong>尾款已结清</strong>'}
+      <span class="muted">${group.count} 笔${view.recordLabel}</span>
+      <span class="balance ${group.balance ? 'unpaid' : 'settled'}">
+        ${group.balance ? `<small>${view.balanceLabel}</small><strong>${currency(group.balance)}</strong>` : `<strong>${view.settledLabel}</strong>`}
       </span>
     </span>
   </button>`;
 }
 
-function purchaseCard(purchase) {
+function purchaseCard(purchase, withinSupplier = false) {
   const { balance } = totals(purchase);
   return `<button type="button" class="order-card" data-action="detail" data-id="${purchase.id}">
-    <span class="order-top"><span class="identity"><strong>${text(purchase.supplier)}</strong>
-      <small><span>${text(purchase.material)}</span> <span class="order-number">${text(purchase.number)}</span></small></span>${icon('chevron', 17)}</span>
+    <span class="order-top"><span class="identity"><strong>${text(withinSupplier ? purchase.material : purchase.supplier)}</strong>
+      <small>${withinSupplier ? '' : `<span>${text(purchase.material)}</span> `}<span class="order-number">${text(purchase.number)}</span></small></span>${icon('chevron', 17)}</span>
     <span class="order-bottom"><span class="purchase-card-meta">
       <small class="due">${dateText(purchase.purchasedOn, false)}采购</small><small>采购金额 ${currency(purchase.total)}</small></span>
       <span class="balance ${balance ? 'unpaid' : 'settled'}">
@@ -212,20 +213,21 @@ function matchingRecords(records, view, purchasing = false) {
 function renderRecords() {
   const view = views[activeView];
   const purchasing = activeView === 'purchases';
-  const byCustomer = !purchasing && orderDisplay === 'customer';
+  const grouped = view.display === 'groups';
   const records = ledger[activeView];
   const matches = matchingRecords(records, view, purchasing);
-  const results = byCustomer ? groupOrdersByCustomer(matches) : matches;
+  const results = grouped ? groupRecords(matches, view.groupField) : matches;
   const target = document.getElementById('orders');
   if (results.length) {
-    const renderCard = byCustomer ? customerCard : purchasing ? purchaseCard : orderCard;
+    const renderCard = grouped ? group => groupCard(group, view) : purchasing ? purchaseCard : orderCard;
+    const unit = grouped ? (purchasing ? '家供应商' : '个客户') : '笔';
     target.innerHTML = `<div class="order-list">${results.slice(0, view.limit).map(record => renderCard(record)).join('')}</div>
       ${results.length > view.limit ? `<div class="more">${button('more', '显示更多')}
-      <span>已显示 ${view.limit} / ${results.length} ${byCustomer ? '个客户' : '笔'}</span></div>` : ''}`;
+      <span>已显示 ${view.limit} / ${results.length} ${unit}</span></div>` : ''}`;
     return;
   }
   target.innerHTML = `<div class="empty"><span class="empty-icon">${icon(records.length ? 'search' : 'clipboard', 24)}</span>
-    <h2>${records.length ? '没有符合条件的' : '还没有'}${byCustomer ? '客户订单' : view.name}</h2>
+    <h2>${records.length ? '没有符合条件的' : '还没有'}${grouped ? view.label : view.name}</h2>
     ${records.length ? button('clear', '清除筛选') : newButton()}</div>`;
 }
 
@@ -251,21 +253,24 @@ function showDialog(state, title, subtitle, content) {
   (dialog.querySelector('[data-autofocus]') ?? dialog.querySelector('.icon-button')).focus({ preventScroll: true });
 }
 
-function showCustomerOrders(focusOrderId) {
-  const orders = ledger.orders.filter(order => searchKey(order.customer) === selectedCustomer.key);
-  const matching = matchingRecords(orders, views.orders);
-  const showAll = selectedCustomer.showAll;
-  const visible = showAll ? matchingRecords(orders, { filter: 'all', query: '' }) : matching;
-  const scoped = matching.length < orders.length;
-  const title = visible[0]?.customer ?? orders[0]?.customer ?? '客户订单';
-  const count = scoped && !showAll ? `当前显示 ${visible.length} / ${orders.length} 笔订单` : `共 ${orders.length} 笔订单`;
-  showDialog({ kind: 'customer' }, text(title), count, `
+function showGroupRecords(focusRecordId) {
+  const view = views[activeView];
+  const purchasing = activeView === 'purchases';
+  const records = ledger[activeView].filter(record => searchKey(record[view.groupField]) === selectedGroup.key);
+  const matching = matchingRecords(records, view, purchasing);
+  const showAll = selectedGroup.showAll;
+  const visible = showAll ? matchingRecords(records, { filter: 'all', query: '' }, purchasing) : matching;
+  const scoped = matching.length < records.length;
+  const title = (visible[0] ?? records[0])?.[view.groupField] ?? `${view.groupLabel}${view.recordLabel}`;
+  const count = scoped && !showAll ? `当前显示 ${visible.length} / ${records.length}` : `共 ${records.length}`;
+  const renderCard = purchasing ? purchaseCard : orderCard;
+  showDialog({ kind: 'group' }, text(title), `${count} 笔${view.recordLabel}`, `
     <div class="dialog-body">
-      ${scoped ? `<div class="customer-scope">${button('customer-scope', showAll ? '查看筛选结果' : '查看全部订单')}</div>` : ''}
-      ${visible.length ? `<div class="customer-order-list">${visible.map(order => orderCard(order, true)).join('')}</div>`
-        : `<p class="muted">${orders.length ? '当前筛选下没有订单。' : '这个客户暂时没有订单。'}</p>`}
+      ${scoped ? `<div class="group-scope">${button('group-scope', showAll ? '查看筛选结果' : `查看全部${view.recordLabel}`)}</div>` : ''}
+      ${visible.length ? `<div class="group-record-list">${visible.map(record => renderCard(record, true)).join('')}</div>`
+        : `<p class="muted">${records.length ? '当前筛选下没有' : '暂时没有'}${view.recordLabel}。</p>`}
     </div>`);
-  if (focusOrderId) dialog.querySelector(`.order-card[data-id="${focusOrderId}"]`)?.focus();
+  if (focusRecordId) dialog.querySelector(`.order-card[data-id="${focusRecordId}"]`)?.focus();
 }
 
 function closeDialog(force) {
@@ -274,12 +279,12 @@ function closeDialog(force) {
   dialog.close();
   modal = null;
   dialog.replaceChildren();
-  const refreshedCard = selectedCustomer && [...app.querySelectorAll('.customer-card')]
-    .find(card => card.dataset.customer === selectedCustomer.key);
+  const refreshedCard = selectedGroup && [...app.querySelectorAll('.group-card')]
+    .find(card => card.dataset.group === selectedGroup.key);
   const returnTo = opener?.isConnected && opener !== document.body ? opener : refreshedCard ?? document.getElementById('main');
   returnTo?.focus({ preventScroll: true });
   opener = null;
-  selectedCustomer = undefined;
+  selectedGroup = undefined;
 }
 
 function findRecord(id) { return ledger[activeView].find(record => record.id === id); }
@@ -302,6 +307,12 @@ function paymentHistory(record, label) {
   </section>`;
 }
 
+function groupBackLink() {
+  if (!selectedGroup) return '';
+  const view = views[activeView];
+  return `<div class="group-back">${button('group-back', `返回${view.groupLabel}${view.recordLabel}`, { style: 'plain' })}</div>`;
+}
+
 function showDetail(order) {
   if (!order) return notice('没有找到这笔业务。', true);
   const { balance, paid, complete } = totals(order);
@@ -312,7 +323,7 @@ function showDetail(order) {
   const advance = order.delivery === 'pending' ? '标记发货' : order.delivery === 'shipped' ? '确认收货' : '';
   showDialog({ kind: 'detail', id: order.id }, text(order.customer), `${text(order.number)} · ${text(order.product)}`, `
     <div class="dialog-body">
-      ${selectedCustomer ? `<div class="customer-back">${button('customer-back', '返回客户订单', { style: 'plain' })}</div>` : ''}
+      ${groupBackLink()}
       <div class="detail-badges">${shippingBadge(order)}${balance ? badge(paid ? '部分回款' : '待回款', 'sand') : badge('已结清', 'green')}
         ${complete ? badge('业务已完成', 'green') : ''}</div>
       <div class="detail-totals">
@@ -342,6 +353,7 @@ function showPurchaseDetail(purchase) {
   const { balance, paid } = totals(purchase);
   showDialog({ kind: 'detail', id: purchase.id }, text(purchase.supplier), `${text(purchase.number)} · ${text(purchase.material)}`, `
     <div class="dialog-body">
+      ${groupBackLink()}
       <div class="detail-badges">${balance ? badge(paid ? '部分付款' : '待付款', 'sand') : badge('已结清', 'green')}</div>
       <div class="detail-totals">
         <div><span>采购金额</span><strong>${currency(purchase.total)}</strong></div>
@@ -602,7 +614,7 @@ document.addEventListener('submit', event => {
 document.addEventListener('click', event => {
   const control = event.target.closest('[data-action]');
   if (!control || busy) return;
-  const { action, id, filter, payment, view, display, customer } = control.dataset;
+  const { action, id, filter, payment, view, display, group } = control.dataset;
   const record = id ? findRecord(id) : undefined;
   const purchasing = activeView === 'purchases';
   const edit = purchasing ? purchaseForm : orderForm;
@@ -615,23 +627,23 @@ document.addEventListener('click', event => {
         app.querySelector('.ledger-tab[aria-pressed="true"]').focus();
       }
       break;
-    case 'display-orders':
-      if (!purchasing && orderDisplay !== display && Object.hasOwn(orderDisplays, display)) {
-        orderDisplay = display;
+    case 'display-records':
+      if (current.display !== display && Object.hasOwn(current.displayLabels, display)) {
+        current.display = display;
         current.limit = pageSize;
         for (const item of control.parentElement.children) item.setAttribute('aria-pressed', String(item === control));
         renderRecords();
       }
       break;
-    case 'customer-orders':
-      selectedCustomer = { key: customer, showAll: false };
-      showCustomerOrders();
+    case 'group-records':
+      selectedGroup = { key: group, showAll: false };
+      showGroupRecords();
       break;
-    case 'customer-scope':
-      selectedCustomer.showAll = !selectedCustomer.showAll;
-      showCustomerOrders();
+    case 'group-scope':
+      selectedGroup.showAll = !selectedGroup.showAll;
+      showGroupRecords();
       break;
-    case 'customer-back': showCustomerOrders(modal.id); break;
+    case 'group-back': showGroupRecords(modal.id); break;
     case 'new': edit(); break;
     case 'detail': showRecordDetail(record); break;
     case 'edit': if (record) edit(record); break;

@@ -1,0 +1,56 @@
+name: Check macOS archive encoding
+on:
+  push:
+    branches: [codex/macos-update-validation]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Check the released package and archive names
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh api 'repos/YouthLiuYS/WireMeshLedger/contents/.wiremesh-release/macos-arm64.zip?ref=v2.5.0' --jq .content | base64 -D > released.zip
+          python3 - <<'PY'
+          import io
+          import os
+          import struct
+          import subprocess
+          import zipfile
+          from pathlib import Path
+
+          app = '丝网账本.app'
+          info = f'{app}/Contents/Info.plist'
+          data = bytearray(Path('released.zip').read_bytes())
+          with zipfile.ZipFile(io.BytesIO(data)) as archive:
+              cursor = archive.start_dir
+              for entry in archive.infolist():
+                  assert data[entry.header_offset:entry.header_offset+4] == b'PK\x03\x04'
+                  assert data[cursor:cursor+4] == b'PK\x01\x02'
+                  for pos in (entry.header_offset + 6, cursor + 8):
+                      flags, = struct.unpack_from('<H', data, pos)
+                      struct.pack_into('<H', data, pos, flags & ~0x800)
+                  cursor += 46 + sum(struct.unpack_from('<3H', data, cursor + 28))
+          Path('compatibility.zip').write_bytes(data)
+
+          for zip_name in ('released.zip', 'compatibility.zip'):
+              for lang in (None, 'C', 'en_US.UTF-8'):
+                  env = {'PATH': '/usr/bin:/bin'}
+                  if lang:
+                      env['LC_ALL'] = lang
+                  listing = subprocess.check_output(['/usr/bin/unzip', '-Z1', zip_name], env=env)
+                  names = listing.decode('utf-8', errors='replace').splitlines()
+                  valid = info in names and all(p.startswith((app + '/', 'Licenses/')) and '\\' not in p
+                            and not {'.', '..'}.intersection(p.split('/')) for p in names)
+                  print(zip_name, 'locale=', lang, 'legacy check=', valid, 'first entry=', repr(names[0]), flush=True)
+                  target = zip_name + '-' + str(lang)
+                  subprocess.run(['/usr/bin/ditto', '-x', '-k', zip_name, target], env=env, check=True)
+                  extracted = (Path(target) / info).is_file()
+                  print('Ditto preserves application name:', extracted, flush=True)
+                  if zip_name == 'compatibility.zip':
+                      assert valid and extracted
+          PY

@@ -474,23 +474,13 @@ function showUpdateStatus({ current, state, version, message }) {
     restarting: '更新已验证，正在重启丝网账本…',
     current: '当前已是最新版本。',
     available: `发现新版本 ${version}。`,
-    access: '私有更新仓库首次使用需要 GitHub 读取令牌。创建时选择 WireMeshLedger 仓库，并将 Contents 设为只读。',
     error: '暂时无法更新，请稍后重试。',
   };
   const actions = state === 'available'
     ? button('update-install', '下载并更新', { style: 'primary', symbol: 'download' })
     : state === 'error' ? button('update-check', '重新检查') : '';
-  showDialog({ kind: 'update', current }, '软件更新', current ? `当前版本 ${text(current)}` : '', state === 'access'
-    ? `<form class="dialog-form" id="update-access-form">
-      <div class="dialog-body fields">
-        <p class="full" role="status">${text(message || descriptions.access)}</p>
-        <div class="full">${field('GitHub 读取令牌', 'token', { type: 'password', required: true, maxlength: 361, autocomplete: 'off' })}</div>
-        ${formError}
-      </div>
-      <footer class="dialog-footer">${button('update-token-page', '创建令牌')}
-        <button type="submit" class="button primary">保存并检查</button></footer>
-    </form>`
-    : `<div class="dialog-body backup-body"><p role="status">${text(message || descriptions[state])}</p>${actions}</div>`);
+  showDialog({ kind: 'update', current }, '软件更新', current ? `当前版本 ${text(current)}` : '',
+    `<div class="dialog-body backup-body"><p role="status">${text(message || descriptions[state])}</p>${actions}</div>`);
 }
 
 async function runUpdate(operation, control) {
@@ -574,12 +564,7 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   if (busy) return;
   const values = Object.fromEntries(new FormData(form));
-  if (form.id === 'update-access-form') {
-    const control = form.querySelector('[type="submit"]');
-    startBusy(control);
-    desktopUpdates.authorize(values.token.trim()).then(showUpdateStatus)
-      .catch(() => setError(form, '暂时无法保存更新访问，请稍后重试。')).finally(() => endBusy(control));
-  } else if (form.id === 'login-form') {
+  if (form.id === 'login-form') {
     const control = form.querySelector('[type="submit"]');
     startBusy(control);
     store.login({ password: values.password }).then(result => {
@@ -690,7 +675,6 @@ document.addEventListener('click', event => {
     case 'download-backup': void withStore(control, () => store.backup(), desktop ? undefined : '备份文件已下载。'); break;
     case 'update-check': void runUpdate('check', control); break;
     case 'update-install': void runUpdate('install', control); break;
-    case 'update-token-page': void withStore(control, () => desktopUpdates.openTokenPage()); break;
     case 'logout': void withStore(control, async () => { await store.logout(); showLogin(); }); break;
     case 'retry': void loadLedger(true); break;
   }

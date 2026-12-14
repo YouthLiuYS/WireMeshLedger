@@ -1,4 +1,4 @@
-const key = 'wiremesh-ledger-shell-v9';
+const key = 'wiremesh-ledger-shell-v10';
 const assets = ['/', '/styles.css', '/app.js', '/domain.js', '/storage.js', '/icons.js',
   '/manifest.webmanifest', '/assets/icon-192.png', '/assets/icon-512.png', '/assets/mesh.webp'];
 

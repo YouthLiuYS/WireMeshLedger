@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { registerUpdates, releaseRepository } from './updates.mjs';
 
@@ -160,7 +160,7 @@ try {
     app.whenReady().then(async () => {
       registerAssets();
       configureSession();
-      const updates = registerUpdates({ app, ipcMain, safeStorage, shell, getWindow: () => mainWindow, homeUrl, repository: releaseRepository });
+      const updates = registerUpdates({ app, ipcMain, getWindow: () => mainWindow, homeUrl, repository: releaseRepository });
       installMenu();
       await openWindow();
       if (await updates.readResult() === 'failed') {

@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createReadStream, createWriteStream, constants } from 'node:fs';
-import { access, lstat, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -46,12 +46,11 @@ function newerVersion(latest, current) {
   return index >= 0 && incoming[index] > installed[index];
 }
 
-function headers(token, accept = 'application/vnd.github+json') {
+function headers(accept = 'application/vnd.github+json') {
   return {
     Accept: accept,
     'X-GitHub-Api-Version': '2022-11-28',
     'User-Agent': 'Wiremesh-Ledger',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 }
 
@@ -62,19 +61,30 @@ function assetInfo(asset, repository) {
   return { path: `/repos/${repository}/releases/assets/${asset.id}`, sha256: digest, size: asset.size };
 }
 
+function checkAccess(response) {
+  if (response.status === 429 || (response.status === 403 &&
+      (response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after')))) {
+    throw new UpdateError('GitHub 暂时限制了访问次数，请稍后再检查更新。');
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new UpdateError('GitHub 拒绝了更新请求，请稍后重试。');
+  }
+}
+
 export function createReleaseSource(repository, fetcher = fetch) {
   if (!/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/.test(repository)) throw new TypeError('Invalid GitHub repository');
   const repoPath = `/repos/${repository}`;
 
-  async function request(path, token) {
+  async function request(path) {
     const response = await fetcher(api + path, {
-      headers: headers(token), redirect: 'error', signal: AbortSignal.timeout(15_000),
+      headers: headers(), redirect: 'error', signal: AbortSignal.timeout(15_000),
     });
+    checkAccess(response);
     return response;
   }
 
-  async function contents(tag, filename, token) {
-    const response = await request(`${repoPath}/contents/${updateDirectory}/${filename}?ref=${encodeURIComponent(tag)}`, token);
+  async function contents(tag, filename) {
+    const response = await request(`${repoPath}/contents/${updateDirectory}/${filename}?ref=${encodeURIComponent(tag)}`);
     if (response.status === 404) return null;
     if (!response.ok) throw new UpdateError('暂时无法读取 GitHub 上的更新文件。');
     const file = await response.json();
@@ -86,12 +96,12 @@ export function createReleaseSource(repository, fetcher = fetch) {
   }
 
   return {
-    async check(current, arch, token, platform = 'darwin') {
-      const response = await request(`${repoPath}/releases/latest`, token);
-      if ([401, 403, 404].includes(response.status)) {
-        const repo = response.status === 404 ? await request(repoPath, token) : response;
+    async check(current, arch, platform = 'darwin') {
+      const response = await request(`${repoPath}/releases/latest`);
+      if (response.status === 404) {
+        const repo = await request(repoPath);
         if (repo.ok) return { state: 'current', message: '更新仓库目前没有发布可用的正式版本。' };
-        if ([401, 403, 404].includes(repo.status)) return { state: 'access' };
+        throw new UpdateError('暂时无法访问公开更新仓库，请稍后重试。');
       }
       if (!response.ok) throw new UpdateError('暂时无法连接 GitHub，请稍后再检查。');
       const release = await response.json();
@@ -102,7 +112,7 @@ export function createReleaseSource(repository, fetcher = fetch) {
       const filename = platform === 'win32' ? windowsInstallerName(version, arch) : macArchiveName(version, arch);
       const asset = Array.isArray(release.assets) ? release.assets.find(item => item.name === filename) : undefined;
       const full = assetInfo(asset, repository);
-      const manifest = platform === 'darwin' ? await contents(tag, 'manifest.json', token) : null;
+      const manifest = platform === 'darwin' ? await contents(tag, 'manifest.json') : null;
       let small = null;
       if (manifest) {
         let value;
@@ -117,9 +127,9 @@ export function createReleaseSource(repository, fetcher = fetch) {
       return { state: 'available', version, tag, arch, small, full };
     },
 
-    async download(candidate, token, archive, currentBundle) {
+    async download(candidate, archive, currentBundle) {
       if (candidate.small && await sha256(join(currentBundle, frameworkPath, 'Electron Framework')) === candidate.small.frameworkSha256) {
-        const bytes = await contents(candidate.tag, `macos-${candidate.arch}.zip`, token);
+        const bytes = await contents(candidate.tag, `macos-${candidate.arch}.zip`);
         if (!bytes || createHash('sha256').update(bytes).digest('hex') !== candidate.small.sha256) {
           throw new UpdateError('更新包校验失败，已停止安装。');
         }
@@ -136,9 +146,10 @@ export function createReleaseSource(repository, fetcher = fetch) {
           throw new UpdateError('更新文件的下载地址校验失败。');
         }
         response = await fetcher(address, {
-          headers: address.origin === api ? headers(token, 'application/octet-stream') : {},
+          headers: address.origin === api ? headers('application/octet-stream') : {},
           redirect: 'manual', signal,
         });
+        checkAccess(response);
         if (![301, 302, 303, 307, 308].includes(response.status)) break;
         const location = response.headers.get('location');
         await response.body?.cancel();
@@ -197,10 +208,9 @@ export async function verifyBundle(bundle, version, arch) {
   catch { throw new UpdateError('更新包的应用签名验证失败。'); }
 }
 
-export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, homeUrl, repository }) {
+export function registerUpdates({ app, ipcMain, getWindow, homeUrl, repository }) {
   const releases = createReleaseSource(repository);
   const current = app.getVersion();
-  const tokenFile = join(app.getPath('userData'), 'update-access');
   const resultFile = join(app.getPath('userData'), 'update-result');
   const windows = process.platform === 'win32';
   const windowsCache = join(app.getPath('userData'), 'update-installers');
@@ -208,21 +218,11 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
     && Object.hasOwn(windows ? windowsArchitectures : macArchitectures, process.arch);
   let active = false;
   let candidate;
-  let candidateToken;
 
-  async function savedToken() {
-    try { return safeStorage.decryptString(await readFile(tokenFile)); }
-    catch { return ''; }
-  }
-
-  async function check(token) {
+  async function check() {
     candidate = undefined;
-    candidateToken = undefined;
-    const result = await releases.check(current, process.arch, token, process.platform);
-    if (result.state === 'available') {
-      candidate = result;
-      candidateToken = token;
-    }
+    const result = await releases.check(current, process.arch, process.platform);
+    if (result.state === 'available') candidate = result;
     return { state: result.state, version: result.version, message: result.message };
   }
 
@@ -244,7 +244,7 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
     const work = await mkdtemp(join(windowsCache, 'update-'));
     try {
       const installer = join(work, windowsInstallerName(candidate.version, process.arch));
-      await releases.download(candidate, candidateToken, installer);
+      await releases.download(candidate, installer);
       const file = await open(installer, 'r');
       try {
         const header = Buffer.alloc(2);
@@ -271,7 +271,7 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
     try {
       const archive = join(work, 'update.zip');
       const staged = join(work, bundleName);
-      const kind = await releases.download(candidate, candidateToken, archive, destination);
+      const kind = await releases.download(candidate, archive, destination);
       await unpackUpdate(archive, work);
       if (kind === 'small') {
         await run('/usr/bin/ditto', [join(destination, frameworkPath), join(staged, frameworkPath)], { timeout: 120_000 });
@@ -292,7 +292,7 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
   }
 
   function handler(name, operation) {
-    ipcMain.handle(`ledger-update:${name}`, async (event, value) => {
+    ipcMain.handle(`ledger-update:${name}`, async event => {
       const contents = getWindow()?.webContents;
       if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || event.senderFrame.url !== homeUrl) {
         return { state: 'error', message: '请从丝网账本中打开软件更新。' };
@@ -300,38 +300,22 @@ export function registerUpdates({ app, ipcMain, safeStorage, shell, getWindow, h
       if (!supported) return { current, state: 'error', message: '请从已安装的丝网账本桌面版检查更新。' };
       if (active) return { current, state: 'error', message: '软件更新正在进行。' };
       active = true;
-      try { return { current, ...await operation(value) }; }
+      try { return { current, ...await operation() }; }
       catch (error) {
         return { current, state: 'error', message: error instanceof UpdateError ? error.message : '暂时无法完成更新，请检查网络后重试。' };
       } finally { active = false; }
     });
   }
 
-  handler('check', async () => check(await savedToken()));
+  handler('check', check);
   handler('install', install);
-  handler('access', async token => {
-    if (typeof token !== 'string' || !/^github_pat_[a-zA-Z0-9_]{20,350}$/.test(token)) {
-      return { state: 'access', message: '请输入具有该仓库读取权限的 GitHub 细粒度令牌。' };
-    }
-    if (!safeStorage.isEncryptionAvailable()) throw new UpdateError('当前系统无法加密保存更新令牌。');
-    const result = await check(token);
-    if (result.state === 'access') return { ...result, message: '这个令牌目前无法读取更新仓库，请核对仓库权限。' };
-    const temporary = `${tokenFile}.tmp`;
-    await writeFile(temporary, safeStorage.encryptString(token), { mode: 0o600 });
-    await rename(temporary, tokenFile);
-    return result;
-  });
-  handler('token-page', async () => {
-    const url = new URL('https://github.com/settings/personal-access-tokens/new');
-    url.searchParams.set('name', 'Wiremesh Ledger Updates');
-    url.searchParams.set('target_name', repository.split('/')[0]);
-    url.searchParams.set('contents', 'read');
-    await shell.openExternal(url.href);
-    return { state: 'opened' };
-  });
 
   return {
     async readResult() {
+      // Retire only the updater's encrypted cache from earlier desktop versions.
+      for (const filename of ['update-access', 'update-access.tmp']) {
+        await rm(join(app.getPath('userData'), filename), { force: true }).catch(() => {});
+      }
       if (windows) await rm(windowsCache, { recursive: true, force: true }).catch(() => {});
       try {
         const result = (await readFile(resultFile, 'utf8')).trim();

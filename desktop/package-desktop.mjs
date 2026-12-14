@@ -24,7 +24,7 @@ export async function packageDesktop(platform, output) {
     const mac = platform === 'darwin';
     let icon = windowsIcon;
     if (mac) {
-      const png = await readFile(join(project, 'public', 'assets', 'icon-512.png'));
+      const png = await readFile(join(desktop, 'assets', 'ledger.png'));
       const header = Buffer.alloc(16);
       header.write('icns', 0);
       header.writeUInt32BE(header.length + png.length, 4);

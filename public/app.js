@@ -51,13 +51,13 @@ function dateText(date, full = true) {
 function currency(value) { return `<span class="number">¥${money(value).replaceAll(',', ',<wbr>')}</span>`; }
 
 function brand() {
-  return `<div class="brand"><span class="brand-mark">${icon('mark', 22, 1.6)}</span><span>丝网账本</span>
+  return `<div class="brand"><span class="brand-mark">${icon('mark', 38)}</span><span>丝网账本</span>
     ${mode === 'demo' ? '<span class="demo-tag">演示</span>' : ''}</div>`;
 }
 
 function button(action, label, options = {}) {
   const { style = 'secondary', symbol, id } = options;
-  return `<button class="button ${style}" type="button" data-action="${action}" ${id ? `data-id="${id}"` : ''}>${symbol ? icon(symbol, 17) : ''}<span>${label}</span></button>`;
+  return `<button class="button ${style}" type="button" data-action="${action}" ${id ? `data-id="${id}"` : ''}>${symbol ? icon(symbol) : ''}<span>${label}</span></button>`;
 }
 
 function newButton() { return button('new', `新建${views[activeView].name}`, { style: 'primary', symbol: 'plus' }); }
@@ -76,7 +76,7 @@ function renderShell() {
   <main class="content" id="main" tabindex="-1">
     <nav class="ledger-nav" aria-label="账本栏目">
       ${Object.entries(views).map(([id, item]) => `<button class="ledger-tab" type="button" data-action="switch-ledger"
-        data-view="${id}" aria-pressed="${id === activeView}">${item.label}</button>`).join('')}
+        data-view="${id}" aria-pressed="${id === activeView}">${icon(id, 21)}${item.label}</button>`).join('')}
     </nav>
     <div class="page-title"><h1>${view.title}</h1><span class="ledger-label">${mode === 'local' ? '保存在此设备' : '人民币 · CNY'}</span></div>
     <section class="summary" id="summary" aria-label="账款汇总"></section>
@@ -91,7 +91,7 @@ function renderShell() {
           ${Object.entries(view.displayLabels).map(([id, label]) => `<button class="filter" type="button" data-action="display-records"
             data-display="${id}" aria-pressed="${id === view.display}">${label}</button>`).join('')}
         </div>
-        <label class="search">${icon('search', 18)}<span class="sr-only">${view.search}</span>
+        <label class="search">${icon('search', 20)}<span class="sr-only">${view.search}</span>
           <input id="query" type="search" value="${text(view.query)}" placeholder="${view.search}" autocomplete="off"></label>
       </div>
       <div id="orders"></div>
@@ -105,7 +105,7 @@ function renderLedger() {
   const summary = summarize(ledger[activeView]);
   document.getElementById('summary').innerHTML = `
     <div class="hero ${purchasing ? 'hero-payables' : ''}">
-      <div class="hero-label"><span class="hero-icon">${icon('wallet', 18)}</span>${purchasing ? '还欠供应商' : '待收尾款'}</div>
+      <div class="hero-label"><span class="hero-icon">${icon(purchasing ? 'pay' : 'receive', 22)}</span>${purchasing ? '还欠供应商' : '待收尾款'}</div>
       <div class="hero-total">${currency(summary.balance)}</div>
       <span class="hero-caption">${summary.unpaid} 笔${views[activeView].name}未结清</span>
     </div>
@@ -141,7 +141,7 @@ function orderCard(order, withinCustomer = false) {
     ${dateText(order.dueOn, false)}${overdue ? ' · 已逾期' : '截止'}</span>`;
   return `<button type="button" class="order-card" data-action="detail" data-id="${order.id}">
     <span class="order-top"><span class="identity"><strong>${text(withinCustomer ? order.product : order.customer)}</strong>
-      <small>${withinCustomer ? '' : `<span>${text(order.product)}</span> `}<span class="order-number">${text(order.number)}</span></small></span>${icon('chevron', 17)}</span>
+      <small>${withinCustomer ? '' : `<span>${text(order.product)}</span> `}<span class="order-number">${text(order.number)}</span></small></span>${icon('chevron', 20)}</span>
     <span class="order-bottom"><span class="delivery">${shippingBadge(order)}${due}</span>
       <span class="balance ${balance ? 'unpaid' : 'settled'}">
         ${balance ? `<small>待收尾款</small><strong>${currency(balance)}</strong>` : `<strong>${complete ? '已结清 · 已完成' : '已结清'}</strong>`}
@@ -173,7 +173,7 @@ function groupRecords(records, field) {
 
 function groupCard(group, view) {
   return `<button type="button" class="order-card group-card" data-action="group-records" data-group="${text(group.key)}">
-    <span class="order-top"><span class="identity"><strong>${text(group.name)}</strong></span>${icon('chevron', 17)}</span>
+    <span class="order-top"><span class="identity"><strong>${text(group.name)}</strong></span>${icon('chevron', 20)}</span>
     <span class="order-bottom">
       <span class="muted">${group.count} 笔${view.recordLabel}</span>
       <span class="balance ${group.balance ? 'unpaid' : 'settled'}">
@@ -187,7 +187,7 @@ function purchaseCard(purchase, withinSupplier = false) {
   const { balance } = totals(purchase);
   return `<button type="button" class="order-card" data-action="detail" data-id="${purchase.id}">
     <span class="order-top"><span class="identity"><strong>${text(withinSupplier ? purchase.material : purchase.supplier)}</strong>
-      <small>${withinSupplier ? '' : `<span>${text(purchase.material)}</span> `}<span class="order-number">${text(purchase.number)}</span></small></span>${icon('chevron', 17)}</span>
+      <small>${withinSupplier ? '' : `<span>${text(purchase.material)}</span> `}<span class="order-number">${text(purchase.number)}</span></small></span>${icon('chevron', 20)}</span>
     <span class="order-bottom"><span class="purchase-card-meta">
       <small class="due">${dateText(purchase.purchasedOn, false)}采购</small><small>采购金额 ${currency(purchase.total)}</small></span>
       <span class="balance ${balance ? 'unpaid' : 'settled'}">
@@ -226,7 +226,7 @@ function renderRecords() {
       <span>已显示 ${view.limit} / ${results.length} ${unit}</span></div>` : ''}`;
     return;
   }
-  target.innerHTML = `<div class="empty"><span class="empty-icon">${icon(records.length ? 'search' : 'clipboard', 24)}</span>
+  target.innerHTML = `<div class="empty"><span class="empty-icon">${icon(records.length ? 'search' : activeView, 27)}</span>
     <h2>${records.length ? '没有符合条件的' : '还没有'}${grouped ? view.label : view.name}</h2>
     ${records.length ? button('clear', '清除筛选') : newButton()}</div>`;
 }
@@ -247,7 +247,7 @@ function showDialog(state, title, subtitle, content) {
   dialog.className = `dialog dialog-${state.kind}`;
   dialog.innerHTML = `<header class="dialog-header"><div><h2 id="dialog-title">${title}</h2>
     ${subtitle ? `<p>${subtitle}</p>` : ''}</div>
-    <button type="button" class="icon-button" data-action="close" aria-label="关闭">${icon('close', 21)}</button></header>
+    <button type="button" class="icon-button" data-action="close" aria-label="关闭">${icon('close', 24)}</button></header>
     <div class="dialog-notice" role="status" hidden></div>${content}`;
   if (!dialog.open) dialog.showModal();
   (dialog.querySelector('[data-autofocus]') ?? dialog.querySelector('.icon-button')).focus({ preventScroll: true });
@@ -464,7 +464,7 @@ function showBackup() {
       ? '<p>客户订单、原材料采购、收付款和合同会一并备份。</p>'
       : '<p>可将其他设备导出的丝网账本备份恢复到这里。</p>'}
       ${hasRecords ? button('download-backup', '下载备份', { style: 'primary', symbol: 'download' })
-        : `<label class="button primary file-picker">${icon('upload', 17)} 导入备份<input type="file" id="backup-picker" accept=".json,application/json" aria-label="导入备份"></label>`}</div>`);
+        : `<label class="button primary file-picker">${icon('upload')} 导入备份<input type="file" id="backup-picker" accept=".json,application/json" aria-label="导入备份"></label>`}</div>`);
 }
 
 function showUpdateStatus({ current, state, version, message }) {

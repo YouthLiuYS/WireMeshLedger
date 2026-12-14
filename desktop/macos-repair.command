@@ -41,8 +41,8 @@ case "$installed" in
     printf '丝网账本 %s 已安装，正在打开。\n' "$version"
     exec /usr/bin/open "$destination"
     ;;
-  2.3.0|2.4.0|2.5.0) ;;
-  *) fail "这个修复包适用于 2.3.0 至 2.5.0。检测到版本 $installed。" ;;
+  2.3.0|2.4.0|2.5.0|2.5.1) ;;
+  *) fail "这个修复包适用于 2.3.0 至 2.5.1。检测到版本 $installed。" ;;
 esac
 
 check_closed() {

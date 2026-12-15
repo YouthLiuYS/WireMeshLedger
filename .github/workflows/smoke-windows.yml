@@ -1,7 +1,7 @@
 name: Smoke test Windows
 on:
   push:
-    branches: [windows-desktop]
+    branches: [windows-desktop, codex/order-management]
 
 permissions:
   contents: read

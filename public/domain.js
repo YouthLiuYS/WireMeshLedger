@@ -8,7 +8,7 @@ const orderPayments = {
 const supplierPayments = {
   add: 'add-supplier-payment', void: 'void-supplier-payment', name: '付款', date: '付款日期', method: '付款方式', limit: '当前待付金额',
 };
-const purchaseCommands = new Set(['save-purchase', 'add-supplier-payment', 'void-supplier-payment']);
+const purchaseCommands = new Set(['save-purchase', 'delete-purchase', 'add-supplier-payment', 'void-supplier-payment']);
 const maxOrderFen = 100_000_000_000;
 const formatter = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -153,6 +153,10 @@ export function applyChange(orders, command, { actor, file = null, now = new Dat
 
   requireValue(!file, '请在业务编辑中上传合同。');
   requireValue(existing, '没有找到这项业务。', 404);
+  if (command.type === 'delete-order') {
+    requireValue(existing.version === command.version, '这笔订单已更新，请重新打开核对后再删除。', 409);
+    return { orders: orders.filter(order => order.id !== id), fileChange: { orderId: id, contract: null } };
+  }
   const payments = changePayments(existing, command, { actor, today, timestamp }, orderPayments);
   return { orders: replacePayments(orders, existing, payments, timestamp), fileChange: null };
 }
@@ -188,7 +192,7 @@ function changePayments(record, command, { actor, today, timestamp }, terms) {
 
 function replacePayments(records, existing, payments, timestamp) {
   if (payments === existing.payments) return records;
-  return records.map(record => record.id === existing.id ? { ...record, payments, updatedAt: timestamp } : record);
+  return records.map(record => record.id === existing.id ? { ...record, payments, version: record.version + 1, updatedAt: timestamp } : record);
 }
 
 function purchaseFields(record, today) {
@@ -228,6 +232,10 @@ function changePurchases(purchases, command, { actor, now = new Date() }) {
   }
 
   requireValue(existing, '没有找到这笔采购。', 404);
+  if (command.type === 'delete-purchase') {
+    requireValue(existing.version === command.version, '这笔采购已更新，请重新打开核对后再删除。', 409);
+    return purchases.filter(purchase => purchase.id !== id);
+  }
   const payments = changePayments(existing, command, { actor, today, timestamp }, supplierPayments);
   return replacePayments(purchases, existing, payments, timestamp);
 }

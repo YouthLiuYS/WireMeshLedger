@@ -57,6 +57,9 @@ small { font-size: var(--text-secondary); }
 .button.secondary:hover { background: var(--mint); border-color: var(--green); }
 .button.plain, .text-button { border: 0; background: transparent; }
 .button.plain { color: var(--green-dark); }
+.button.delete-record { color: var(--red); background: var(--surface); border-color: currentColor; }
+.button.delete-record:hover { background: var(--red-bg); }
+.dialog-delete .dialog-body { overflow-wrap: anywhere; }
 .button.danger { background: var(--red); color: #fff; }
 .button.danger:hover { background: #73181d; }
 .icon-button { flex: none; width: var(--touch-size); height: var(--touch-size); padding: 0; background: transparent; color: var(--muted); }

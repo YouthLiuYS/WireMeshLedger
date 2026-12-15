@@ -340,6 +340,7 @@ function showDetail(order) {
       </dl>
       <section class="detail-section"><h3>合同文件</h3>${attachment}</section>
       ${paymentHistory(order, '回款')}
+      <section class="detail-section">${button('delete', '删除订单', { style: 'delete-record', id: order.id })}</section>
     </div>
     <footer class="dialog-footer detail-footer">
       ${button('edit', '编辑', { symbol: 'edit', id: order.id })}
@@ -365,6 +366,7 @@ function showPurchaseDetail(purchase) {
         ${purchase.note ? orderField('备注', text(purchase.note)) : ''}
       </dl>
       ${paymentHistory(purchase, '付款')}
+      <section class="detail-section">${button('delete', '删除采购', { style: 'delete-record', id: purchase.id })}</section>
     </div>
     <footer class="dialog-footer detail-footer">
       ${button('edit', '编辑', { symbol: 'edit', id: purchase.id })}
@@ -447,6 +449,27 @@ function paymentForm(record) {
       ${field(purchasing ? '付款日期' : '到账日期', 'date', { type: 'date', value: todayChina(), required: true, min: '1900-01-01', max: todayChina() })}
       ${formError}
     </div>${footer(`保存${label}`)}</form>`);
+}
+
+function confirmDelete(record) {
+  const purchasing = activeView === 'purchases';
+  const label = purchasing ? '采购' : '订单';
+  const party = purchasing ? record.supplier : record.customer;
+  const item = purchasing ? record.material : record.product;
+  const related = [];
+  if (record.payments.length) related.push(`${record.payments.length} 笔${purchasing ? '付款' : '回款'}记录`);
+  if (record.contract) related.push('合同文件');
+  const warning = related.length ? `${related.join('和')}将一并删除。` : '';
+  showDialog({ kind: 'delete', id: record.id, version: record.version, returnId: record.id },
+    `删除这笔${label}？`, `${text(party)} · ${text(record.number)}`,
+    `<form class="dialog-form" id="delete-form">
+      <div class="dialog-body">
+        <p><strong>${text(item)} · ${currency(record.total)}</strong></p>
+        <p>${warning}删除后无法撤销。</p>
+        ${formError}
+      </div>
+      ${footer('确认删除', 'danger')}
+    </form>`);
 }
 
 function voidForm(record, id) {
@@ -543,7 +566,11 @@ async function submit(command, file, message, form) {
     revision += 1;
     setSyncStatus('');
     renderLedger();
-    showRecordDetail(findRecord(command.orderId ?? command.purchaseId));
+    if (command.type === 'delete-order' || command.type === 'delete-purchase') {
+      closeDialog(true);
+    } else {
+      showRecordDetail(findRecord(command.orderId ?? command.purchaseId));
+    }
     notice(message);
   } catch (error) { operationError(error, form); }
   finally { endBusy(control); }
@@ -589,6 +616,11 @@ document.addEventListener('submit', event => {
     if (!amount) return setError(form, `请输入${label}金额，最多保留两位小数。`);
     void submit({ type: purchasing ? 'add-supplier-payment' : 'add-payment', [purchasing ? 'purchaseId' : 'orderId']: modal.id,
       paymentId: modal.paymentId, amount, date: values.date, method: '其他' }, null, `${label}已登记。`, form);
+  } else if (form.id === 'delete-form') {
+    const purchasing = activeView === 'purchases';
+    void submit({ type: purchasing ? 'delete-purchase' : 'delete-order',
+      [purchasing ? 'purchaseId' : 'orderId']: modal.id, version: modal.version },
+      null, purchasing ? '采购已删除。' : '订单已删除。', form);
   } else if (form.id === 'void-form') {
     const purchasing = activeView === 'purchases';
     void submit({ type: purchasing ? 'void-supplier-payment' : 'void-payment', [purchasing ? 'purchaseId' : 'orderId']: modal.id,
@@ -631,6 +663,7 @@ document.addEventListener('click', event => {
     case 'group-back': showGroupRecords(modal.id); break;
     case 'new': edit(); break;
     case 'detail': showRecordDetail(record); break;
+    case 'delete': if (record) confirmDelete(record); break;
     case 'edit': if (record) edit(record); break;
     case 'pay': if (record) paymentForm(record); break;
     case 'void': if (record) voidForm(record, payment); break;

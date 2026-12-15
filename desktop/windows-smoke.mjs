@@ -28,7 +28,12 @@ try {
   await click(page, '按客户');
   await page.getByRole('button', { name: /Windows 验收客户/ }).click();
   await dialog.getByText('镀锌丝网', { exact: true }).waitFor();
-  await click(dialog, '关闭');
+  await dialog.getByText('镀锌丝网', { exact: true }).click();
+  await click(dialog, '删除订单');
+  await click(dialog, '取消');
+  await click(dialog, '删除订单');
+  await click(dialog, '确认删除');
+  await page.locator('#orders .empty').waitFor();
 
   await click(page, '原材料采购');
   await click(page, '新建采购');
@@ -54,6 +59,17 @@ try {
   await supplier.click();
   await dialog.getByText('镀锌丝', { exact: true }).waitFor();
   await dialog.getByText('不锈钢丝', { exact: true }).waitFor();
+  await dialog.getByText('镀锌丝', { exact: true }).click();
+  await click(dialog, '删除采购');
+  await dialog.getByText(/1 笔付款记录将一并删除/).waitFor();
+  await click(dialog, '确认删除');
+  await supplier.getByText('¥1,500.00', { exact: true }).waitFor();
+  await page.reload();
+  await page.locator('#orders .empty').waitFor();
+  await click(page, '原材料采购');
+  await page.locator('#orders').getByText('不锈钢丝', { exact: true }).waitFor();
+  await page.locator('.hero-total').getByText('¥1,500.00', { exact: true }).waitFor();
+  console.log('Confirmed deletion, cancellation, updated totals and persistence.');
   console.log('Windows x64 startup, customer orders, supplier grouping, and supplier balance passed.');
 } finally {
   await app.close();
